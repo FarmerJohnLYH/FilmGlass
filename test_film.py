@@ -39,3 +39,15 @@ class FilmTest(unittest.TestCase):
                     self.assertEqual(
                         [r["操作"] for r in csv.DictReader(f)], ["改名", "改名", "撤销"]
                     )
+
+    def test_review_filter(self):
+        rows = [
+            Film.Row(Path("A.mp4"), [], "One.mp4", "目录"),
+            Film.Row(Path("B.mp4"), [], "Two.mp4", "推测，待核对"),
+            Film.Row(Path("C.mp4"), [], "", "已整理"),
+            Film.Row(Path("D.mp4"), [], "", "已整理 · 待核对"),
+        ]
+        self.assertEqual(Film.eligible(rows), rows[:1])
+        self.assertEqual(
+            [r.state for r in rows], ["可改名", "待核对", "已整理", "待核对"]
+        )

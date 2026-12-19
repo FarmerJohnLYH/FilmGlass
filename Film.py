@@ -1,4 +1,5 @@
 import base64
+import bisect
 import csv
 import datetime
 import http.client
@@ -12,8 +13,10 @@ import sys
 import threading
 import time
 import tkinter as tk
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from queue import SimpleQueue
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 home = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
@@ -350,323 +353,472 @@ def close():
     root.destroy()
 
 
-def scan():
-    folder = filedialog.askdirectory()
-    if not folder:
-        return
-    files.clear()
-    tree.delete(*tree.get_children())
-    for p in sorted(Path(folder).iterdir()):
-        if (
-            p.suffix.lower()
-            in ".mp4 .mkv .avi .mov .wmv .ts .m4v .webm .flv .mpg .mpeg .rmvb .m2ts .asf".split()
-            and p.is_file()
-            and not p.is_symlink()
-        ):
-            files[tree.insert("", "end", values=(p.name, "", "等待分析"))] = (
-                p,
-                identity(p),
-            )
-    finish()
-    if not files:
-        status.set("当前目录没有支持的视频，不含子目录")
-        return
-    for w in buttons:
-        w.state(["disabled"])
-    stop.clear()
-    status.set("正在查询离线片名表…")
-    threading.Thread(target=worker, daemon=True).start()
+green = "#08796e"
+ink = "#182942"
+gray = "#526a7c"
+rule = "#dbe8e7"
+types = set(
+    ".mp4 .mkv .avi .mov .wmv .ts .m4v .webm .flv .mpg .mpeg .rmvb .m2ts .asf".split()
+)
 
 
-def worker():
-    msg = "分析结束，双击可编辑"
-    try:
-        for j, (i, (p, _)) in enumerate(files.items(), 1):
-            if stop.is_set():
-                msg = "已停止，可处理已完成的行"
-                break
-            if j == 1 or j % 10 == 0:
-                status.set(f"分析中  {j} / {len(files)}")
-            try:
-                name, note = analyze(p)
-            except Exception as e:
-                name, note = "", str(e)[:65] or "分析失败"
-            tree.item(
-                i,
-                values=(p.name, name + p.suffix if name else "", note),
-                tags=("review",) if "待核对" in note else (),
-            )
-    except Exception as e:
-        msg = "无法启动模型 " + str(e)
-    finally:
-        release()
-        root.after(0, finish)
-        status.set(msg)
-        for w in buttons:
-            w.state(["!disabled"])
+@dataclass(eq=False)
+class Row:
+    path: Path
+    ident: list
+    new: str = ""
+    note: str = "等待分析"
+    checked: bool = False
+
+    @property
+    def state(self):
+        if "待核对" in self.note or "需核对" in self.note:
+            return "待核对"
+        if self.new:
+            return "可改名"
+        if self.note.startswith(("已完成", "已整理", "已恢复")):
+            return "已整理"
+        if self.note in ("等待分析", "已停止"):
+            return self.note
+        return "待核对"
 
 
-def edit(event):
-    i = tree.identify_row(event.y)
-    if not i or buttons[0].instate(["disabled"]):
-        return
-    p = files[i][0]
-    s = simpledialog.askstring(
-        "修改片名",
-        "填写新文件名，无需扩展名",
-        initialvalue=tree.set(i, "new")[: -len(p.suffix)] or p.stem,
+def eligible(rows):
+    return [r for r in rows if r.state == "可改名"]
+
+
+def pill(c, x, y, w, h, color, r=None):
+    r = min(r or h / 2, w / 2, h / 2)
+    for xx in (x, x + w - 2 * r):
+        for yy in (y, y + h - 2 * r):
+            c.create_oval(xx, yy, xx + 2 * r, yy + 2 * r, fill=color, width=0)
+    c.create_rectangle(x + r, y, x + w - r, y + h, fill=color, width=0)
+    c.create_rectangle(x, y + r, x + w, y + h - r, fill=color, width=0)
+
+
+def text(c, x, y, s, size=13, color=ink, bold=False, anchor="w", **kw):
+    return c.create_text(
+        x,
+        y,
+        text=s,
+        font=("Microsoft YaHei UI", -size, "bold" if bold else "normal"),
+        fill=color,
+        anchor=anchor,
+        **kw,
     )
-    if s is not None:
-        tree.set(
-            i,
-            "new",
-            re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", s).strip(" .")[:193] + p.suffix
-            if clean(s)
-            else "",
+
+
+def check(c, x, y, value):
+    pill(c, x, y, 16, 16, green if value else "#8da8ad", 4)
+    if not value:
+        pill(c, x + 1, y + 1, 14, 14, "white", 3)
+    elif value == 2:
+        c.create_line(x + 3, y + 8, x + 13, y + 8, fill="white", width=2)
+    else:
+        c.create_line(x + 3, y + 8, x + 7, y + 12, x + 13, y + 4, fill="white", width=2)
+
+
+class Workbench:
+    def __init__(self, root):
+        self.root = root
+        root.title("FilmGlass  ·  批量对照")
+        root.geometry("800x526")
+        root.minsize(770, 440)
+        self.rows = []
+        self.mode = "全部"
+        self.busy = False
+        self.status = "双击名称编辑"
+        self.messages = SimpleQueue()
+        self.bg = tk.PhotoImage(file=str(Path(__file__).with_name("glass.png")))
+        self.c = tk.Canvas(root, bg="#edf6f6", highlightthickness=0)
+        self.c.pack(fill="both", expand=True)
+        self.list = tk.Canvas(
+            self.c, bg="white", highlightthickness=0, yscrollincrement=1
         )
-        tree.set(i, "note", "手动编辑")
-        tree.item(i, tags=())
-        show()
+        self.scroll = ttk.Scrollbar(self.c, command=self.list.yview)
+        self.list.configure(yscrollcommand=self.scroll.set)
+        self.list.bind(
+            "<MouseWheel>",
+            lambda e: self.list.yview_scroll(-int(e.delta / 120) * 50, "units"),
+        )
+        self.list.bind("<Button-1>", self.clickrow)
+        self.list.bind("<Double-Button-1>", self.editrow)
+        self.c.bind("<Button-1>", self.click)
+        self.c.bind(
+            "<Motion>",
+            lambda e: self.c.configure(cursor="hand2" if self.hit(e) else ""),
+        )
+        self.resize_job = None
+        self.c.bind("<Configure>", self.resize)
+        self.buttons = []
+        self.ends = []
+        self.visible = []
+        root.bind("<Control-o>", lambda e: self.scan())
+        root.bind("<Escape>", lambda e: stop.set())
+        root.report_callback_exception = lambda t, e, b: messagebox.showerror(
+            "操作失败", str(e)
+        )
+        root.protocol("WM_DELETE_WINDOW", close)
 
+    def resize(self, event):
+        if self.resize_job:
+            self.c.after_cancel(self.resize_job)
+        self.resize_job = self.c.after(38, self.draw)
 
-def apply():
-    ids = [i for i in tree.selection() if tree.set(i, "new")]
-    if not ids:
-        status.set("请先选中有建议名的影片")
-        return
-    if not messagebox.askyesno(
-        "确认", f"将重命名选中的 {len(ids)} 个视频，重名会跳过。继续吗？"
-    ):
-        return
-    count = 0
-    for i in ids:
-        p, s = files[i]
-        try:
-            b = p.with_name(tree.set(i, "new"))
-            move(p, b, s, note=tree.set(i, "note"))
-            files[i] = (b, s)
-            tree.item(i, values=(b.name, "", "已完成"))
-            count += 1
-        except Exception as e:
-            tree.set(i, "note", str(e))
-    status.set(f"完成 {count} 个，跳过 {len(ids) - count} 个")
+    def button(self, x, y, w, s, fn, active=False, h=34, bg=None):
+        pill(self.c, x, y, w, h, bg or (green if active else "white"))
+        text(
+            self.c,
+            x + w / 2,
+            y + h / 2,
+            s,
+            13,
+            "white" if active else ink if fn else "#6b7d85",
+            True,
+            "center",
+        )
+        if fn:
+            self.buttons.append((x, y, w, h, fn))
 
+    def hit(self, e):
+        return next(
+            (
+                fn
+                for x, y, w, h, fn in self.buttons
+                if x <= e.x < x + w and y <= e.y < y + h
+            ),
+            None,
+        )
 
-def undo():
-    if log.exists():
-        for line in reversed(log.read_text(encoding="utf8").splitlines()):
-            a, b, s, u = json.loads(line)
-            a, b = Path(a), Path(b)
-            if (
-                a.suffix.lower() != b.suffix.lower()
-                or u
-                or not b.exists()
-                or a.exists()
-                or identity(b) != s
-            ):
-                continue
-            if messagebox.askyesno("撤销一次", f"{b.name}\n恢复为\n{a.name}？"):
-                move(b, a, s, True)
-                for i, (p, t) in files.items():
-                    if p == b:
-                        files[i] = (a, s)
-                        tree.item(i, values=(a.name, "", "已恢复"))
-                status.set("已恢复 " + a.name)
+    def click(self, e):
+        fn = self.hit(e)
+        if fn:
+            fn()
+
+    def draw(self, reset=False):
+        c = self.c
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 700:
             return
-    status.set("没有可安全恢复的文件")
+        self.buttons = []
+        c.delete("all")
+        if w <= 800 and h <= 526:
+            c.create_image(0, 0, anchor="nw", image=self.bg)
+        pill(c, 22, 20, 30, 30, green, 9)
+        c.create_rectangle(28, 28, 46, 42, outline="white", width=2)
+        c.create_polygon(35, 31, 35, 39, 41, 35, fill="white")
+        text(c, 62, 35, "FilmGlass", 18, ink, True)
+        text(c, 179, 35, "●  本地模式", 12, green)
 
-
-def gui():
-    global root, tree, buttons, status, files, stop, show, finish
-    root = tk.Tk()
-    root.title("FilmGlass  ·  片名整理")
-    root.geometry("800x526")
-    root.resizable(False, False)
-    root.protocol("WM_DELETE_WINDOW", close)
-    root.report_callback_exception = lambda t, e, b: messagebox.showerror(
-        "操作失败", str(e)
-    )
-    files = {}
-    stop = threading.Event()
-    c = tk.Canvas(root, width=800, height=526, highlightthickness=0)
-    c.pack()
-    c.bg = tk.PhotoImage(file=str(Path(__file__).with_name("glass.png")))
-    c.create_image(0, 0, image=c.bg, anchor="nw")
-    ink = "#162c4c"
-    muted = "#435e81"
-
-    def font(n, b=False):
-        return ("Microsoft YaHei UI", -n, "bold" if b else "normal")
-
-    def text(x, y, s, n=14, color=ink, b=False, anchor="w", **kw):
-        return c.create_text(
-            x, y, text=s, font=font(n, b), fill=color, anchor=anchor, **kw
+        self.button(w - 235, 18, 99, "改名记录", self.records)
+        self.button(
+            w - 125,
+            18,
+            104,
+            "停止分析" if self.busy else "＋ 选文件夹",
+            stop.set if self.busy else self.scan,
+            True,
         )
-
-    text(76, 39, "片名整理", 22, ink, True)
-    text(185, 41, "●  本机离线", 13, "#11665f")
-    text(39, 104, "影片列表", 16, ink, True)
-    counter = text(320, 105, "0 部", 13, muted, anchor="e")
-    text(372, 104, "名称预览", 16, ink, True)
-    note = text(760, 105, "", 13, muted, anchor="e")
-    style = ttk.Style()
-    style.theme_use("clam")
-    style.configure(
-        "Treeview",
-        font=font(14),
-        rowheight=39,
-        background="#f1f7ff",
-        fieldbackground="#f1f7ff",
-        foreground=ink,
-        borderwidth=0,
-        relief="flat",
-    )
-    style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-    style.map(
-        "Treeview",
-        background=[("selected", "#c6dfff")],
-        foreground=[("selected", "#104baf")],
-    )
-    tree = ttk.Treeview(
-        c,
-        columns=("old", "new", "note"),
-        show="",
-        displaycolumns=("old",),
-        selectmode="extended",
-    )
-    tree.column("old", width=265, stretch=True)
-    tree.tag_configure("review", foreground="#9a5400")
-    sb = ttk.Scrollbar(c, orient="vertical", command=tree.yview)
-    tree.configure(yscrollcommand=sb.set)
-    detail = tk.Text(
-        c,
-        bg="#f6fbff",
-        fg=ink,
-        relief="flat",
-        highlightthickness=0,
-        font=font(15),
-        wrap="char",
-        padx=11,
-        pady=8,
-        spacing2=3,
-        cursor="arrow",
-    )
-    detail.tag_configure("label", font=font(13, True), foreground=muted, spacing3=6)
-    detail.tag_configure("new", foreground="#135ac5")
-    text(180, 267, "还没有影片", 17, muted, True, "center")
-    text(180, 296, "选择文件夹开始整理", 13, muted, False, "center")
-    text(566, 232, "先看完整片名，再决定是否改名", 18, ink, True, "center")
-    text(566, 274, "单击影片查看中日文名称，双击可以编辑。", 14, muted, False, "center")
-    text(566, 302, "每次改名和撤销都会写入 CSV。", 14, muted, False, "center")
-
-    def show(event=None):
-        i = tree.focus()
-        c.itemconfigure(
-            counter, text=f"{len(files)} 部  ·  已选 {len(tree.selection())}"
+        text(c, 24, 92, "批量对照", 21, ink, True)
+        text(
+            c,
+            136,
+            94,
+            f"{len(self.rows)} 部影片  /  {sum(r.state == '待核对' for r in self.rows)} 部待核对",
+            12,
+            gray,
         )
-        if not files:
-            tree.place_forget()
-            sb.place_forget()
-            detail.place_forget()
-            c.itemconfigure(note, text="")
-            return
-        tree.place(x=36, y=137, width=272, height=295)
-        sb.place(x=308, y=137, width=15, height=295)
-        if not i or i not in files:
-            return
-        detail.place(x=368, y=137, width=396, height=295)
-        n = tree.set(i, "note")
-        c.itemconfigure(
-            note,
-            text=n if len(n) < 18 else "请查看详情",
-            fill="#965100" if "待核对" in n else muted,
-        )
-        detail.configure(state="normal")
-        detail.delete("1.0", "end")
-        detail.insert("end", "当前文件名\n", "label")
-        detail.insert("end", tree.set(i, "old"))
-        if tree.set(i, "new"):
-            detail.insert("end", "\n\n建议文件名\n", "label")
-            detail.insert("end", tree.set(i, "new"), "new")
-        detail.insert("end", "\n\n识别状态\n", "label")
-        detail.insert("end", n)
-        detail.configure(state="disabled")
-
-    def finish():
-        if files and not tree.focus():
-            tree.focus(next(iter(files)))
-        show()
-
-    tree.bind("<<TreeviewSelect>>", show)
-    tree.bind("<Double-1>", edit)
-    status = tk.StringVar(value="就绪")
-    line = text(326, 487, "就绪", 13, muted, width=285)
-    status.trace_add("write", lambda *_: c.itemconfigure(line, text=status.get()))
-    c.hit = tk.PhotoImage(width=80, height=36)
-    buttons = []
-
-    class Control:
-        def __init__(self, x, y, w, label, fn):
-            self.disabled = False
-            self.base = "white" if x in (610, 622) else ink
-            self.id = text(x + w / 2, y + 18, label, 14, self.base, True, "center")
-            self.hit = tk.PhotoImage(width=w, height=36)
-            hit = c.create_image(x + w / 2, y + 18, image=self.hit)
-            c.tag_lower(hit, self.id)
-            for item in (hit, self.id):
-                c.tag_bind(item, "<Button-1>", lambda e: self.click(fn))
-                c.tag_bind(item, "<Enter>", lambda e: self.hover(True))
-                c.tag_bind(item, "<Leave>", lambda e: self.hover(False))
-            if fn != stop.set:
-                buttons.append(self)
-
-        def hover(self, on):
-            c.configure(cursor="hand2" if on and not self.disabled else "")
-            c.itemconfigure(
-                self.id,
-                fill="#8199b7"
-                if self.disabled
-                else ("#d4f5ff" if self.base == "white" else "#0064da")
-                if on
-                else self.base,
+        pill(c, w - 269, 75, 248, 36, "#daeae7")
+        for i, s in enumerate(("全部", "可改名", "待核对")):
+            self.button(
+                w - 265 + i * 81,
+                78,
+                78,
+                s,
+                lambda v=s: self.filter(v),
+                False,
+                30,
+                "white" if self.mode == s else "#daeae7",
             )
-
-        def click(self, fn):
-            if not self.disabled:
-                fn()
-                show()
-
-        def state(self, state):
-            self.disabled = state[0] == "disabled"
-            self.hover(False)
-
-        def instate(self, state):
-            return self.disabled
-
-    def select():
-        tree.selection_set(
-            [
-                i
-                for i in files
-                if "待核对" not in tree.set(i, "note") and tree.set(i, "new")
-            ]
+        pill(c, 21, 129, w - 42, h - 210, "white", 16)
+        self.split = int(w * 0.34)
+        for x, s in [(68, "当前文件名"), (self.split, "建议文件名"), (w - 118, "状态")]:
+            text(c, x, 150, s, 12, gray, True)
+        self.visible = [
+            r for r in self.rows if self.mode == "全部" or self.mode == r.state
+        ]
+        ready = eligible(self.visible)
+        k = sum(r.checked for r in ready)
+        check(c, 37, 142, 0 if not k else 1 if k == len(ready) else 2)
+        if not self.busy:
+            self.buttons.append((29, 133, 34, 34, self.select))
+        c.create_line(34, 170, w - 34, 170, fill=rule)
+        self.list.place(x=26, y=171, width=w - 68, height=h - 258)
+        self.scroll.place(x=w - 40, y=175, width=13, height=h - 266)
+        self.populate(w, h, reset)
+        n = sum(r.checked for r in self.rows)
+        self.button(22, h - 58, 78, "撤销", None if self.busy else self.undo)
+        text(c, 117, h - 41, self.status, 12, gray, width=w - 471)
+        self.button(
+            w - 334,
+            h - 58,
+            146,
+            "取消勾选" if n else "选择全部可改项",
+            None if self.busy else self.bulk,
+        )
+        self.button(
+            w - 175,
+            h - 61,
+            154,
+            f"重命名 {n} 部" if n else "重命名选中项",
+            self.apply if n and not self.busy else None,
+            True,
+            40,
+            green if n and not self.busy else "#658983",
         )
 
-    def records():
+    def populate(self, w, h, reset):
+        c = self.list
+        top = c.canvasy(0)
+        c.delete("all")
+        self.ends = []
+        y = 0
+        for r in self.visible:
+            merged = not r.new and r.note.startswith(("已整理", "已完成", "已恢复"))
+            a = text(
+                c,
+                42,
+                y + 12,
+                r.path.name,
+                13,
+                ink,
+                False,
+                "nw",
+                width=w - 220 if merged else self.split - 117,
+            )
+            b = (
+                a
+                if merged
+                else text(
+                    c,
+                    self.split - 26,
+                    y + 12,
+                    r.new or ("已与当前名称一致" if r.state == "已整理" else r.note),
+                    13,
+                    ink if r.new else gray,
+                    bool(r.new),
+                    "nw",
+                    width=w - self.split - 151,
+                )
+            )
+            height = max(43, max(c.bbox(a)[3], c.bbox(b)[3]) - y + 10)
+            if r.checked:
+                bg = c.create_rectangle(0, y, w, y + height, fill="#eaf8f5", width=0)
+                c.tag_lower(bg)
+            mid = y + height // 2
+            if r.new:
+                check(c, 11, mid - 8, r.checked)
+            else:
+                text(c, 19, mid, "–", 13, gray, False, "center")
+            if not merged:
+                text(c, self.split - 57, mid, "→", 15, gray, False, "center")
+            col, bg = {
+                "待核对": ("#90520a", "#fff0d7"),
+                "可改名": ("#106354", "#dff4eb"),
+            }.get(r.state, (gray, "#edf2f7"))
+            pill(c, w - 161, mid - 12, 82, 24, bg)
+            text(c, w - 120, mid, r.state, 12, col, True, "center")
+            y += height
+            self.ends.append(y)
+            c.create_line(9, y, w - 76, y, fill=rule)
+        if not self.visible:
+            text(
+                c,
+                (w - 68) / 2,
+                (h - 258) / 2,
+                "选择文件夹，开始对照影片名称"
+                if not self.rows
+                else "当前筛选下没有影片",
+                15,
+                gray,
+                False,
+                "center",
+            )
+        c.configure(scrollregion=(0, 0, w - 68, max(y, 1)))
+        c.yview_moveto(0 if reset else top / max(y, 1))
+
+    def filter(self, v):
+        self.mode = v
+        self.draw(True)
+
+    def row(self, e):
+        i = bisect.bisect_right(self.ends, self.list.canvasy(e.y))
+        if i < len(self.visible):
+            return self.visible[i]
+
+    def clickrow(self, e):
+        r = self.row(e)
+        if not self.busy and r and e.x < 40 and r.new:
+            r.checked = not r.checked
+            self.draw()
+
+    def editrow(self, e):
+        r = self.row(e)
+        if self.busy or not r or e.x < 40:
+            return
+        p = r.path
+        s = simpledialog.askstring(
+            "编辑名称",
+            r.note[:50] + "\n请输入文件名，无需扩展名",
+            initialvalue=Path(r.new).stem if r.new else p.stem,
+            parent=self.root,
+        )
+        if s is None:
+            return
+        s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", s).strip(" .")
+        if not s or s == p.stem:
+            return
+        r.new = s + p.suffix
+        r.note = "手动编辑"
+        r.checked = True
+        self.filter("全部")
+
+    def select(self):
+        group = eligible(self.visible)
+        value = not all(r.checked for r in group)
+        for r in group:
+            r.checked = value
+        self.draw()
+
+    def bulk(self):
+        clear = any(r.checked for r in self.rows)
+        visible = set(self.visible)
+        for r in self.rows:
+            r.checked = not clear and r in visible and r.state == "可改名"
+        self.draw()
+
+    def records(self):
         if report.exists():
             os.startfile(report)
         else:
-            status.set("首次改名后生成 CSV")
+            messagebox.showinfo("改名记录", "首次改名后自动生成 CSV 文件。")
 
-    Control(372, 22, 106, "查看记录", records)
-    Control(488, 22, 112, "打开目录", lambda: os.startfile(home))
-    Control(610, 22, 168, "＋  选择文件夹", scan)
-    Control(20, 469, 82, "撤销", undo)
-    Control(112, 469, 82, "停止", stop.set)
-    Control(204, 469, 106, "选可改项", select)
-    Control(622, 469, 158, "重命名选中项", apply)
-    root.bind("<Control-o>", lambda e: buttons[2].click(scan))
-    root.bind("<Escape>", lambda e: stop.set())
+    def scan(self, folder=None):
+        if self.busy:
+            return
+        folder = folder or filedialog.askdirectory()
+        if not folder:
+            return
+        self.rows = [
+            Row(p, identity(p))
+            for p in sorted(Path(folder).iterdir())
+            if p.suffix.lower() in types and p.is_file() and not p.is_symlink()
+        ]
+        self.busy = True
+        self.status = "正在分析" if self.rows else "当前文件夹没有匹配的影片"
+        self.filter("全部")
+        stop.clear()
+        threading.Thread(target=self.worker, daemon=True).start()
+        self.root.after(60, self.poll)
+
+    def worker(self):
+        try:
+            for r in self.rows:
+                if stop.is_set():
+                    break
+                try:
+                    name, note = analyze(r.path)
+                    self.messages.put((r, name + r.path.suffix if name else "", note))
+                except Exception as e:
+                    self.messages.put(
+                        (r, "", "待核对 · " + (str(e)[:90] or "分析失败"))
+                    )
+        finally:
+            try:
+                release()
+            finally:
+                self.messages.put(None)
+
+    def poll(self):
+        changed = False
+        while not self.messages.empty():
+            item = self.messages.get()
+            if item is None:
+                self.busy = False
+                for r in self.rows:
+                    if r.note == "等待分析":
+                        r.note = "已停止"
+                if self.rows:
+                    self.status = (
+                        "已停止" if stop.is_set() else "勾选要改名的影片，双击名称编辑"
+                    )
+                self.draw()
+                return
+            r, name, note = item
+            r.new, r.note = name, note
+            changed = True
+        if changed:
+            self.status = f"分析中  {sum(r.note != '等待分析' for r in self.rows)} / {len(self.rows)}"
+            self.draw()
+        self.root.after(150, self.poll)
+
+    def apply(self):
+        selected = [r for r in self.rows if r.checked and r.new]
+        if not selected or self.busy:
+            return
+        extra = len([r for r in selected if r not in self.visible])
+        msg = f"确认重命名 {len(selected)} 部影片？同名文件将跳过。"
+        if extra:
+            msg += f"\n其中 {extra} 部在当前筛选范围外。"
+        if not messagebox.askyesno("确认改名", msg):
+            return
+        count = 0
+        for r in selected:
+            try:
+                b = r.path.with_name(r.new)
+                move(r.path, b, r.ident, note=r.note)
+                r.path = b
+                r.new = ""
+                r.note = "已完成"
+                count += 1
+            except Exception as e:
+                r.note = "待核对 · " + str(e)
+            r.checked = False
+        self.status = f"完成 {count} 部，跳过 {len(selected) - count} 部"
+        self.filter("全部")
+
+    def undo(self):
+        if log.exists():
+            for line in reversed(log.read_text(encoding="utf8").splitlines()):
+                a, b, s, u = json.loads(line)
+                a, b = Path(a), Path(b)
+                if (
+                    a.suffix.lower() != b.suffix.lower()
+                    or u
+                    or not b.exists()
+                    or a.exists()
+                    or identity(b) != s
+                ):
+                    continue
+                if messagebox.askyesno("撤销一次", f"{b.name}\n恢复为\n{a.name}？"):
+                    move(b, a, s, True)
+                    for r in self.rows:
+                        if r.path == b:
+                            r.path = a
+                            r.new = ""
+                            r.note = "已恢复"
+                            r.checked = False
+                    self.status = "已恢复原名"
+                    self.filter("全部")
+                return
+        messagebox.showinfo("撤销", "没有可安全恢复的文件。")
+
+
+def gui():
+    global root, stop
+    root = tk.Tk()
+    stop = threading.Event()
+    Workbench(root)
     root.mainloop()
 
 
