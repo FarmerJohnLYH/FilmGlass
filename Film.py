@@ -7,6 +7,8 @@ import json
 import os
 import re
 import secrets
+import tempfile
+import shutil
 import socket
 import subprocess as sp
 import sys
@@ -20,6 +22,27 @@ from queue import SimpleQueue
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 home = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
+VERSION = "1.0.0"
+resources = Path(__file__).resolve().parent
+
+
+def runtime():
+    for directory in (resources / "runtime", home / "runtime"):
+        if (directory / "engine").is_dir():
+            return directory
+    return home
+
+
+def executable(tool):
+    local = runtime() / "tools" / (tool + ".exe")
+    if local.is_file():
+        return str(local)
+    path = shutil.which(tool)
+    if not path:
+        raise FileNotFoundError("缺少视频组件 " + tool)
+    return path
+
+
 log = home / "撤销记录.jsonl"
 proc = None
 key = secrets.token_hex()
@@ -49,16 +72,16 @@ def start():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    exe = next((home / "engine").rglob("llama-server.exe"), None)
+    exe = next((runtime() / "engine").rglob("llama-server.exe"), None)
     if not exe:
         raise ValueError("未找到 llama-server.exe")
     proc = sp.Popen(
         [
             str(exe),
             "-m",
-            str(next(home.glob("Qwen*.gguf"))),
+            str(next(runtime().glob("Qwen*.gguf"))),
             "--mmproj",
-            str(next(home.glob("mmproj*.gguf"))),
+            str(next(runtime().glob("mmproj*.gguf"))),
             "-c",
             "8192",
             "-np",
@@ -86,9 +109,9 @@ def start():
     raise ValueError("启动超时")
 
 
-def run(*args):
+def run(tool, *args):
     return sp.run(
-        args,
+        [executable(tool), *args],
         stdout=sp.PIPE,
         stderr=sp.DEVNULL,
         creationflags=sp.CREATE_NO_WINDOW,
@@ -139,9 +162,9 @@ def analyze(p):
     if hit:
         return hit
     if (
-        not (home / "engine").exists()
-        or not list(home.glob("Qwen*.gguf"))
-        or not list(home.glob("mmproj*.gguf"))
+        not (runtime() / "engine").exists()
+        or not list(runtime().glob("Qwen*.gguf"))
+        or not list(runtime().glob("mmproj*.gguf"))
     ):
         return "", "待核对 · 未配置模型，双击手动编辑"
     start()
@@ -445,7 +468,10 @@ def check(c, x, y, value):
 class Workbench:
     def __init__(self, root):
         self.root = root
-        root.title("FilmGlass  ·  批量对照")
+        root.title(f"FilmGlass  {VERSION}   ·   便携版")
+        if (resources / "FilmGlass.ico").is_file():
+            root.iconbitmap(default=str(resources / "FilmGlass.ico"))
+        root.bind("<F1>", lambda event: self.about())
         root.geometry("800x526")
         root.minsize(770, 440)
         self.rows = []
@@ -534,6 +560,7 @@ class Workbench:
         text(c, 62, 35, "FilmGlass", 18, ink, True)
         text(c, 179, 35, "●  本地模式", 12, green)
 
+        self.button(w - 317, 18, 72, "帮助", self.about)
         self.button(w - 235, 18, 99, "改名记录", self.records)
         self.button(
             w - 125,
@@ -721,6 +748,40 @@ class Workbench:
             r.checked = not clear and r in visible and r.state == "可改名"
         self.draw()
 
+    def about(self):
+        win = tk.Toplevel(self.root)
+        win.title("关于 FilmGlass")
+        win.geometry("540x386")
+        win.transient(self.root)
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(0, weight=1)
+        body = tk.Text(
+            win,
+            wrap="char",
+            font=("Microsoft YaHei UI", 11),
+            padx=18,
+            pady=14,
+            relief="flat",
+        )
+        body.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(win, command=body.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        body.configure(yscrollcommand=scroll.set)
+        body.insert("end", f"FilmGlass {VERSION}  ·  Windows x64\n\n")
+        guide = resources / "GUIDE.txt"
+        if guide.exists():
+            body.insert("end", guide.read_text(encoding="utf-8-sig"))
+        for item in sorted((resources / "licenses").glob("*")):
+            body.insert(
+                "end",
+                "\n\n"
+                + item.name
+                + "\n"
+                + item.read_text(encoding="utf-8-sig", errors="replace"),
+            )
+        body.configure(state="disabled")
+        win.bind("<Escape>", lambda event: win.destroy())
+
     def records(self):
         if report.exists():
             os.startfile(report)
@@ -846,5 +907,65 @@ def gui():
     root.mainloop()
 
 
+def self_test():
+    # Use only a generated clip and a disposable journal.
+    global report, log, root, stop
+    result = []
+    error = 0
+    try:
+        stop = threading.Event()
+        root = tk.Tk()
+        root.withdraw()
+        app = Workbench(root)
+        root.update_idletasks()
+        result.append("UI OK")
+        with tempfile.TemporaryDirectory(prefix="FilmGlass-test-", dir=home) as tmp:
+            folder = Path(tmp)
+            log = folder / "undo.jsonl"
+            report = folder / "records.csv"
+            src = folder / "001.mp4"
+            run(
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=blue:s=640x360:d=4",
+                "-metadata",
+                "title=The Blue Ocean",
+                str(src),
+            )
+            name, note = analyze(src)
+            if "The Blue Ocean" not in name or "帧" not in note:
+                raise ValueError("识别异常 " + note)
+            result.append("AI OK " + name + " / " + note)
+            dst = src.with_name(name + src.suffix)
+            ident = identity(src)
+            move(src, dst, ident)
+            move(dst, src, ident, True)
+            with report.open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.reader(handle))
+            if (
+                len(rows) != 3
+                or not rows[1][4]
+                or rows[1][5] != "The Blue Ocean"
+                or ident != identity(src)
+            ):
+                raise ValueError("CSV or undo")
+            result.append("Rename / CSV / undo OK")
+    except Exception as exc:
+        error = 1
+        result.append(type(exc).__name__ + " " + str(exc))
+    finally:
+        release()
+        if "root" in globals():
+            root.destroy()
+    (home / "FilmGlass-check.txt").write_text("\n".join(result), encoding="utf-8-sig")
+    return error
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(self_test())
     gui()

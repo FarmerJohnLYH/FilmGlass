@@ -1,4 +1,16 @@
-$ErrorActionPreference = 'Stop'
+param([string]$Components, [switch]$Embed, [string]$Destination="dist")
+$ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-python -m PyInstaller --clean --noconfirm --onefile --windowed --name FilmGlass --add-data "glass.png:." Film.py
-if ($LASTEXITCODE) { throw "Build failed" }
+$options=@('--noconfirm','--onefile','--windowed','--noupx','--name','FilmGlass','--distpath',$Destination,'--workpath',"$Destination/.build",'--specpath',$PSScriptRoot,'--icon','FilmGlass.ico','--version-file','version.txt')
+foreach ($item in 'glass.png','FilmGlass.ico','GUIDE.txt','LICENSE','titles.example.json'){
+    $options+=@('--add-data',"$($PSScriptRoot)/$($item):.")
+}
+if ($Components) {
+    $base=(Resolve-Path $Components).Path
+    $options+=@('--add-data',"$base/licenses:licenses")
+    if ($Embed) {
+        $options+=@('--add-data',"$base/runtime:runtime")
+    }
+} elseif ($Embed) { throw 'Provide a component directory with -Components' }
+python -m PyInstaller @options Film.py
+if ($LASTEXITCODE) { throw 'Build failed' }

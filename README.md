@@ -28,3 +28,29 @@ Windows 本地影片批量重命名工具。可用自己的片名表匹配编号
 
 生成的 dist/FilmGlass.exe 内含界面资源。片名表、模型和推理引擎均可另外配置。项目代码采用 MIT 许可，外部工具和模型遵循各自许可。
 
+
+## 便携构建
+
+完整包可在 Windows x64 上离线使用。单文件版将运行组件临时解压到系统临时目录。文件夹版从旁边的 runtime 读取组件，适合频繁启动。两者均从 EXE 所在目录读取可选的 titles.json，并在此保存 CSV 和撤销日志。按 F1 查看说明。请勿把个人记录打进发布包。
+
+若需构建含模型的版本，在源码目录外准备专用的干净目录 components，只放下列可分发组件，核对上游校验值和各自许可。
+
+    components/
+      licenses/                 第三方许可文本
+      runtime/
+        Qwen3VL-2B-Instruct-Q4_K_M.gguf
+        mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf
+        engine/                 llama-server.exe 及依赖的 DLL
+        tools/                  ffmpeg.exe、ffprobe.exe
+
+在项目根目录执行以下命令。根据实际位置修改组件路径。
+
+    ./build.ps1 -Components ../components -Embed -Destination dist/single
+    ./build.ps1 -Components ../components -Destination dist/folder
+    Copy-Item ../components/runtime dist/folder/runtime -Recurse
+
+只分发 single 中的 EXE 或 folder 中的 EXE 和 runtime。请勿包含 .build 文件夹。选择构建所用的模型和第三方程序时，应另外检查分发许可与源码提供要求。
+
+可通过以下命令运行完整包自检。它在程序目录下创建临时样片，验证抽帧、推理和文件名恢复，并将结果写入 FilmGlass-check.txt。
+
+    Start-Process ./dist/single/FilmGlass.exe -ArgumentList '--self-test' -Wait
