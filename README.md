@@ -1,0 +1,27 @@
+# FilmGlass · 片名整理
+
+Windows 本地影片批量重命名工具。可用自己的片名表匹配编号，也可以让本机视觉模型根据文件名、内嵌标题和画面文字建议中文译名与原标题。
+
+## 快速开始
+
+在 Windows 10/11 上安装带 Tk 的 Python 3.13，下载并解压源码。在可写目录中打开 PowerShell，运行以下命令。
+
+    python Film.py
+
+选择文件夹后，程序只扫描当前层的视频。单击查看完整文件名，双击编辑，按住 Ctrl 多选。确认预览后点击「重命名选中项」。已有同名文件会跳过。「撤销」每次恢复一项，原名被占用或文件已变化时会跳过。
+
+## 离线用法
+
+- **手动整理**　无需模型。双击影片，填写不含扩展名的新名称。
+- **片名表**　把 titles.example.json 复制为 titles.json，放在 Film.py 或 EXE 旁。每条记录按顺序填写中文名、原名、备注、来源。示例文件 DEMO-001.mp4 将得到 DEMO-001 海边来信 - Letters from the Coast.mp4。
+- **可选 AI**　安装 FFmpeg 并让 ffmpeg 和 ffprobe 可从 PATH 调用。将 [llama.cpp Windows 发行包](https://github.com/ggml-org/llama.cpp/releases) 解压到程序旁的 engine 文件夹，保留 DLL。将 [Qwen3-VL-2B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) 的 Qwen3VL-2B-Instruct-Q4_K_M.gguf 和 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 放在程序旁。未命中片名表时，程序按需启动仅监听 127.0.0.1 的推理进程，每部最多取五帧。模型可能误读或无法识别，请逐项核对。
+
+程序不调用在线识别服务。重命名记录.csv 和 撤销记录.jsonl 保存在程序旁，包含本地路径。请妥善保管，避免共享。仅处理可信视频，使用可信来源的模型和可执行文件。
+
+## 测试与构建
+
+    python -m unittest -v
+    python -m pip install pyinstaller==6.22.3
+    ./build.ps1
+
+生成的 dist/FilmGlass.exe 内含界面资源。片名表、模型和推理引擎均可另外配置。项目代码采用 MIT 许可，外部工具和模型遵循各自许可。

@@ -1,0 +1,9 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/Film.py
+!/glass.png
+!/titles.example.json
+!/test_film.py
+!/build.ps1
