@@ -261,7 +261,40 @@ def identity(p):
 report = home / "重命名记录.csv"
 
 
-def move(a, b, ident, undo=False, note=""):
+def record_fields(a, b, undo=False, note="", metadata=None):
+    source, target = (b, a) if undo else (a, b)
+    stem = target.stem
+    extra = " 附片 - " in stem
+    if metadata is not None:
+        code, z, o, url = metadata
+        return code, z, o or ("不适用（附片）" if extra else "未提供"), note, url
+    pattern = r"(?i)^([a-z]{2,12}-[a-z]?\d{2,6})(?:-(?:UC|U|C|LTX|uncensored))?(?=\s|$)"
+    match = re.match(pattern, stem)
+    old = re.match(pattern, source.stem)
+    code = (match or old)[1].upper() if match or old else ""
+    if extra:
+        return (
+            code,
+            stem.split(" 附片 - ", 1)[1],
+            "不适用（附片）",
+            note or "附片，按原名整理",
+            "",
+        )
+    path = home / "titles.json"
+    if code and path.exists():
+        db = database(path.stat().st_mtime_ns)
+        z, o, n, url = db.get(code, ["", "", "", ""])
+        if z and (clean(z) + " - " + clean(o)) in stem:
+            return code, z, o, n, url
+    label = stem[match.end() :].strip() if match else stem
+    label = re.sub(r"(?i)^(?:part|pt|cd|disc)[ _-]?\d+\s+", "", label)
+    z, sep, o = label.partition(" - ")
+    if not sep and not re.search("[一-鿿]", z):
+        o, z = z, ""
+    return code, z or "未提供", o or "未提供", note or "按文件名记录", ""
+
+
+def move(a, b, ident, undo=False, note="", metadata=None):
     with report.open("a", encoding="utf-8-sig", newline="") as out:
         writer = csv.writer(out)
         if not out.tell():
@@ -281,16 +314,7 @@ def move(a, b, ident, undo=False, note=""):
                     "来源",
                 ]
             )
-        m = re.match(r"(?i)^([a-z]+-\d+)", a.name)
-        code = m[1].upper() if m else ""
-        db = (
-            database((home / "titles.json").stat().st_mtime_ns)
-            if (home / "titles.json").exists()
-            else {}
-        )
-        z, o, n, url = db.get(code, ["", "", "", ""])
-        if not z or z + " - " + o not in (a if undo else b).stem:
-            z = o = n = url = ""
+        code, z, o, n, url = record_fields(a, b, undo, note, metadata)
         result = "成功"
         try:
             rename_checked(a, b, ident, undo)

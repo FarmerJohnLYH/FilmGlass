@@ -51,3 +51,33 @@ class FilmTest(unittest.TestCase):
         self.assertEqual(
             [r.state for r in rows], ["可改名", "待核对", "已整理", "待核对"]
         )
+
+    def test_external_metadata_and_undo(self):
+        with TemporaryDirectory(dir=Path.cwd()) as tmp:
+            folder = Path(tmp)
+            with patch.multiple(
+                Film, home=folder, report=folder / "log.csv", log=folder / "undo.jsonl"
+            ):
+                src = folder / "site@DEMO-801-C.mp4"
+                dst = folder / "DEMO-801-C 海岸 - Coast.mp4"
+                src.touch()
+                ident = Film.identity(src)
+                Film.move(
+                    src, dst, ident, metadata=("DEMO-801", "海岸", "Coast", "source")
+                )
+                Film.move(dst, src, ident, True)
+                with Film.report.open(encoding="utf-8-sig") as f:
+                    rows = list(csv.reader(f))
+                self.assertEqual(rows[1][3:6], ["DEMO-801", "海岸", "Coast"])
+                self.assertEqual(rows[1][11], "source")
+                self.assertEqual(rows[2][3:6], rows[1][3:6])
+                self.assertEqual(
+                    Film.record_fields(src, folder / "DEMO-S94 附片 - 预告.mp4")[:3],
+                    ("DEMO-S94", "预告", "不适用（附片）"),
+                )
+                self.assertEqual(
+                    Film.record_fields(
+                        src, folder / "海边来信 - Letters from the Coast.mp4"
+                    )[1:3],
+                    ("海边来信", "Letters from the Coast"),
+                )
