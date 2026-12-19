@@ -2,7 +2,7 @@ param([string]$Components, [switch]$Embed, [string]$Destination="dist")
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $options=@('--noconfirm','--onefile','--windowed','--noupx','--name','FilmGlass','--distpath',$Destination,'--workpath',"$Destination/.build",'--specpath',$PSScriptRoot,'--icon','FilmGlass.ico','--version-file','version.txt')
-foreach ($item in 'glass.png','FilmGlass.ico','GUIDE.txt','LICENSE','titles.example.json'){
+foreach ($item in 'glass.png','logo32.png','FilmGlass.ico','GUIDE.txt','LICENSE','titles.example.json'){
     $options+=@('--add-data',"$($PSScriptRoot)/$($item):.")
 }
 if ($Components) {

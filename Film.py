@@ -22,7 +22,7 @@ from queue import SimpleQueue
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 home = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 resources = Path(__file__).resolve().parent
 
 
@@ -479,6 +479,7 @@ class Workbench:
         self.busy = False
         self.status = "双击名称编辑"
         self.messages = SimpleQueue()
+        self.logo = tk.PhotoImage(file=str(Path(__file__).with_name("logo32.png")))
         self.bg = tk.PhotoImage(file=str(Path(__file__).with_name("glass.png")))
         self.c = tk.Canvas(root, bg="#edf6f6", highlightthickness=0)
         self.c.pack(fill="both", expand=True)
@@ -554,9 +555,7 @@ class Workbench:
         c.delete("all")
         if w <= 800 and h <= 526:
             c.create_image(0, 0, anchor="nw", image=self.bg)
-        pill(c, 22, 20, 30, 30, green, 9)
-        c.create_rectangle(28, 28, 46, 42, outline="white", width=2)
-        c.create_polygon(35, 31, 35, 39, 41, 35, fill="white")
+        c.create_image(37, 35, image=self.logo)
         text(c, 62, 35, "FilmGlass", 18, ink, True)
         text(c, 179, 35, "●  本地模式", 12, green)
 
