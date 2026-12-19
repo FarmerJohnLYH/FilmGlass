@@ -41,7 +41,7 @@ def call(path, data=None):
 
 def start():
     global proc, port
-    if proc and proc.poll() == None:
+    if proc and proc.poll() is None:
         return
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -73,7 +73,7 @@ def start():
         stderr=sp.DEVNULL,
     )
     for i in range(240):
-        if proc.poll() != None:
+        if proc.poll() is not None:
             raise ValueError("模型启动失败，请检查引擎和显卡")
         try:
             call("/health")
@@ -336,7 +336,7 @@ def rename_checked(a, b, ident, undo):
 
 
 def release():
-    if proc and proc.poll() == None:
+    if proc and proc.poll() is None:
         proc.terminate()
         try:
             proc.wait(timeout=2)
