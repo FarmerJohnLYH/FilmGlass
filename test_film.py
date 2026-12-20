@@ -243,3 +243,80 @@ class OpeningTest(unittest.TestCase):
             self.assertIsNone(
                 ts.recognize(shots, Reader(), None, None, threading.Event())
             )
+
+
+class IdentifierTest(unittest.TestCase):
+    def test_version_and_part(self):
+        for edition in ("-U", "-UC", "-C", "-LTX", ""):
+            tag = "DEMO-483" + edition
+            p = Path(f"【{tag.lower()}】 CD2.mp4")
+            name, note = Film.format_suggestion(p, "海边", tag + " CD2 Seaside", "测试")
+            self.assertEqual(name, tag + " CD2 海边 - Seaside")
+            self.assertEqual(
+                Film.record_fields(p, p.with_name(name + p.suffix))[:3],
+                ("DEMO-483", "海边", "Seaside"),
+            )
+            self.assertEqual(
+                Film.format_suggestion(
+                    p.with_name(name + p.suffix), "海边", "Seaside", note
+                )[0],
+                "",
+            )
+
+    def test_catalog_keeps_u(self):
+        with TemporaryDirectory(dir=Path.cwd()) as tmp:
+            home = Path(tmp)
+            shutil.copyfile(
+                Path(__file__).with_name("titles.example.json"), home / "titles.json"
+            )
+            with patch.object(Film, "home", home):
+                self.assertEqual(
+                    Film.catalog(home / "DEMO-001-U.mp4")[0],
+                    "DEMO-001-U 海边来信 - Letters from the Coast",
+                )
+
+    def test_vision_filename_echo(self):
+        p = Path("demo-483-u 訓練飛行 - 雲端.mp4")
+        with TemporaryDirectory(dir=Path.cwd()) as tmp:
+            folder = Path(tmp)
+            (folder / "engine").mkdir()
+            for f in ("Qwen-test.gguf", "mmproj-test.gguf"):
+                (folder / f).touch()
+            response = {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"original":"DEMO-483-U 訓練飛行 - 雲端","zh":"训练飞行 - 云端"}'
+                        }
+                    }
+                ]
+            }
+            with (
+                patch.object(Film, "runtime", return_value=folder),
+                patch.object(Film, "home", folder),
+                patch.object(Film, "run", return_value=b"sample"),
+                patch.object(Film, "start"),
+                patch.object(Film, "probe", return_value=("", 50)),
+                patch.object(Film, "opening", return_value=([], None)),
+                patch.object(Film, "call", return_value=response),
+            ):
+                Film.stop.clear()
+                name, note = Film.analyze(p)
+                self.assertEqual(name, "DEMO-483-U 训练飞行 - 云端")
+                self.assertIn("待核对", note)
+
+    def test_different_titles(self):
+        p = Path("source@demo_483_U.mp4")
+        self.assertEqual(
+            Film.format_suggestion(p, "海上风景", "DEMO-483 海上风景二", "测试")[0],
+            "DEMO-483-U 海上风景 - 海上风景二",
+        )
+        self.assertEqual(
+            Film.format_suggestion(p, "海边", "Seaside - demo-483-u", "测试")[0],
+            "DEMO-483-U 海边 - Seaside",
+        )
+        self.assertFalse(Film.format_suggestion(p, "海边", "DEMO-483-U", "测试")[0])
+        self.assertEqual(
+            Film.format_suggestion(Path("Movie 2024.mp4"), "冬日", "Winter", "测试")[0],
+            "冬日 - Winter",
+        )

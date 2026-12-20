@@ -19,6 +19,9 @@ Windows 本地影片批量重命名工具。可用自己的片名表匹配编号
 
 ## 离线用法
 
+识别到文件名中的影片编号时，建议名称会把编号、版本后缀和分卷标记放在片名之前。片名表、片头 OCR 和本地模型共用此规则。手动编辑时仍可自行修改。
+
+
 - **手动整理**　无需模型。双击影片，填写不含扩展名的新名称。
 - **片名表**　把 titles.example.json 复制为 titles.json，放在 Film.py 或 EXE 旁。每条记录按顺序填写中文名、原名、备注、来源。示例文件 DEMO-001.mp4 将得到 DEMO-001 海边来信 - Letters from the Coast.mp4。
 - **可选 AI**　安装 FFmpeg 并让 ffmpeg 和 ffprobe 可从 PATH 调用。将 [llama.cpp Windows 发行包](https://github.com/ggml-org/llama.cpp/releases) 解压到程序旁的 engine 文件夹，保留 DLL。将 [Qwen3-VL-2B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) 的 Qwen3VL-2B-Instruct-Q4_K_M.gguf 和 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 放在程序旁。未命中片名表时，程序按需启动仅监听 127.0.0.1 的推理进程。

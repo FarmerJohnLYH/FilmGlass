@@ -2,6 +2,7 @@ import base64
 import math
 import csv
 import datetime
+import ctypes
 import http.client
 import json
 import os
@@ -57,7 +58,7 @@ from PySide6.QtWidgets import (
 )
 
 home = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 resources = Path(__file__).resolve().parent
 
 
@@ -163,33 +164,98 @@ def database(stamp):
     return json.loads((home / "titles.json").read_text(encoding="utf-8-sig"))
 
 
+# Only trust the source filename for the identifier and edition.
+IDENTIFIER = re.compile(
+    r"(?i)(?<![a-z0-9])([a-z]{2,12})(?:[-_ ]([a-z]?\d{2,6})|(\d{3,5}))"
+    r"(?:[-_](UC|U|C|LTX|UNCENSORED))?(?![a-z0-9])"
+)
+PART = re.compile(r"(?i)(?<![a-z0-9])((?:cd|part|disc|pt)[ _-]?\d+)(?![a-z0-9])")
+
+
+def code_of(match):
+    return match[1].upper() + "-" + (match[2] or match[3]).upper()
+
+
+def source_tag(p):
+    for m in IDENTIFIER.finditer(p.stem):
+        # Do not turn a film title followed by its release year into a code.
+        if re.fullmatch(r"[a-zA-Z]+ (19|20)\d\d", m[0]):
+            continue
+        if m[1].lower() in ("cd", "disc", "part", "pt", "x", "h", "hevc", "avc"):
+            continue
+        code = code_of(m)
+        tag = code + ("-" + m[4].upper() if m[4] else "")
+        part = PART.search(p.stem)
+        if part:
+            tag += " " + part[1]
+        return code, tag
+    return "", ""
+
+
+def simplified(value):
+    if os.name != "nt":
+        return value
+    buffer = ctypes.create_unicode_buffer(len(value) * 2 + 2)
+    # Compare traditional/simplified copies without changing the title for display.
+    ok = ctypes.windll.kernel32.LCMapStringEx(
+        "zh-CN", 0x02000000, value, -1, buffer, len(buffer), None, None, 0
+    )
+    return buffer.value if ok else value
+
+
+def format_suggestion(p, zh, original, note):
+    code, tag = source_tag(p)
+
+    def field(value):
+        value = value.strip()
+        if value.lower().endswith(p.suffix.lower()) and p.suffix:
+            value = value[: -len(p.suffix)]
+        if code:
+            value = IDENTIFIER.sub(lambda m: " " if code_of(m) == code else m[0], value)
+            if " " in tag:
+                part = tag.split(" ", 1)[1].casefold()
+                value = PART.sub(
+                    lambda m: " " if m[1].casefold() == part else m[0], value
+                )
+            value = re.sub(r"【\s*】|\[\s*\]|\(\s*\)", "", value)
+            value = re.sub(r"\s+", " ", value).strip(" \t._-–—")
+        return clean(value)
+
+    z, o = field(zh), field(original)
+    if not z or not o:
+        return "", "待核对 · 未识别到可靠片名，可双击编辑"
+    # The model may echo the whole filename as the original and return a
+    # simplified copy as its translation. Preserve a genuinely distinct title.
+    echo = bool(code and any(code_of(m) == code for m in IDENTIFIER.finditer(original)))
+    same = z.casefold() == o.casefold()
+    if echo and not same and re.search("[一-鿿]", o) and not re.search("[ぁ-ヿ]", o):
+        same = simplified(z).casefold() == simplified(o).casefold()
+    if same or z.casefold().endswith(" - " + o.casefold()):
+        pair = z
+    elif o.casefold().startswith(z.casefold() + " - "):
+        pair = o
+    else:
+        pair = z + " - " + o
+    name = (tag + " " if tag else "") + pair
+    if name.casefold() == p.stem.casefold():
+        return "", "已整理 · " + note.removesuffix(" · 待核对").replace(
+            "推测，待核对", "名称一致"
+        )
+    if len(str(p.with_name(name + p.suffix))) >= 260:
+        return "", "待核对 · 文件名过长，请双击编辑"
+    return name, note
+
+
 def catalog(p):
-    m = re.match(
-        r"(?i)^【?([a-z]{2,10})[-_ ]?(\d{3,5})(?:[-_](UC|C))?(?=$|[\s.】_-])", p.stem
-    )
-    if not m:
+    code, _ = source_tag(p)
+    if not code:
         return
-    code = m[1].upper() + "-" + m[2]
-    db = (
-        database((home / "titles.json").stat().st_mtime_ns)
-        if (home / "titles.json").exists()
-        else {}
-    )
+    path = home / "titles.json"
+    db = database(path.stat().st_mtime_ns) if path.is_file() else {}
     if code not in db:
         return
     z, o, note, *_ = db[code]
-    tag = code + ("-" + m[3].upper() if m[3] else "")
-    part = re.search(
-        r"(?i)(?:^|[ ._-])((?:cd|part|disc|pt)[ _-]?\d+)(?:$|[ ._-])", p.stem
-    )
-    if part:
-        tag += " " + part[1]
-    name = tag + " " + clean(z) + " - " + clean(o)
-    if name == p.stem:
-        return "", "已整理 · " + note
-    if len(str(p.with_name(name + p.suffix))) >= 260:
-        return "", "路径太长，请手动缩短"
-    return name, note
+    return format_suggestion(p, z, o, note)
 
 
 def probe(p):
@@ -254,21 +320,11 @@ def opening(p, duration):
 
 
 def suggestion(p, match, zh):
-    tag = re.match(
-        r"(?i)^([a-z]{2,10}[-_ ]?\d{3,5}(?:[-_](?:UC|C|U|LTX))?(?:[ ._-]+(?:CD|PART|DISC|PT)[ _-]?\d+)?)(?=\s|$)",
-        p.stem,
-    )
-    code = tag[1].upper() + " " if tag else ""
-    stem = code + clean(zh) + " - " + clean(match.original)
     points = "、".join(f"{int(t) // 60:02}:{t % 60:05.2f}" for t in match.times)
     note = f"片头 OCR · {points} · {len(match.times)} 帧一致"
     if not match.chinese:
         note += " · 本地翻译"
-    if len(str(p.with_name(stem + p.suffix))) >= 260:
-        return "", "待核对 · 文件名过长，请双击编辑"
-    if stem.casefold() == p.stem.casefold():
-        return "", "已整理 · " + note
-    return stem, note + " · 待核对"
+    return format_suggestion(p, zh, match.original, note + " · 待核对")
 
 
 def translate(original):
@@ -434,7 +490,7 @@ def analyze(p, progress=None):
         return "", "已停止"
     if (
         not o
-        or o.casefold() == p.stem.casefold()
+        or (o.casefold() == p.stem.casefold() and (not source_tag(p)[0] or not z))
         or re.fullmatch(r"(?i)[a-z]{2,10}[-_ ]?\d{3,5}", o)
     ):
         return "", "待核对 · " + (
@@ -447,13 +503,14 @@ def analyze(p, progress=None):
         or o.isdigit()
     ):
         return "", "待核对 · " + (title or "未确认片名")
-    return (z if z == o else z + " - " + o), (
+    note = (
         "内嵌标题"
         if title and o in title
         else "文件名"
         if o in p.stem
         else "推测，待核对"
     ) + f" · {n} 帧"
+    return format_suggestion(p, z, o, note)
 
 
 def identity(p):
