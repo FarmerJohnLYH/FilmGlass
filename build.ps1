@@ -12,5 +12,8 @@ if ($Components) {
         $options+=@('--add-data',"$base/runtime:runtime")
     }
 } elseif ($Embed) { throw 'Provide a component directory with -Components' }
+$ocrLibs=python -c "import tesserocr,pathlib; print(pathlib.Path(tesserocr.__file__).resolve().parents[1]/'tesserocr.libs')"
+if ($LASTEXITCODE) { throw 'Install tesserocr first' }
+if (Test-Path $ocrLibs) { $options+=@('--add-binary',"$ocrLibs/*.dll:tesserocr.libs") }
 python -m PyInstaller @options Film.py
 if ($LASTEXITCODE) { throw 'Build failed' }

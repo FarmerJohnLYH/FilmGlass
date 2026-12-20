@@ -6,17 +6,22 @@ Windows 本地影片批量重命名工具。可用自己的片名表匹配编号
 
 ## 快速开始
 
-在 Windows 10/11 上安装带 Tk 的 Python 3.13，下载并解压源码。在可写目录中打开 PowerShell，运行以下命令。
+在 Windows 10/11 上安装 Python 3.13，下载并解压源码。在可写目录中打开 PowerShell，运行以下命令。
 
+    python -m pip install PySide6-Essentials==6.12.1 numpy==2.5.3 tesserocr==2.13.0
     python Film.py
 
-选择文件夹后，程序只扫描当前层的视频。在「批量对照」中查看新旧名称，双击编辑，勾选需要改名的影片。「选择全部可改项」仅选择当前筛选下可改名的影片。切换筛选会保留已勾选项。确认预览后点击「重命名」。已有同名文件会跳过。「撤销」每次恢复一项，原名被占用或文件已变化时会跳过。
+点击「＋ 视频或文件夹」或按 Ctrl+O，可查看文件夹和视频，粘贴路径后按回车可直接进入。双击文件夹进入下一层，按 Ctrl 或 Shift 多选视频，点击「导入所选」。也可点击「导入当前文件夹」一次导入当前层的所有视频，或直接拖入视频和文件夹。在「批量对照」中查看新旧名称，双击编辑，勾选需要改名的影片。「选择全部可改项」仅选择当前筛选下可改名的影片。切换筛选会保留已勾选项。确认预览后点击「重命名」。已有同名文件会跳过。「撤销」每次恢复一项，原名被占用或文件已变化时会跳过。
 
 ## 离线用法
 
 - **手动整理**　无需模型。双击影片，填写不含扩展名的新名称。
 - **片名表**　把 titles.example.json 复制为 titles.json，放在 Film.py 或 EXE 旁。每条记录按顺序填写中文名、原名、备注、来源。示例文件 DEMO-001.mp4 将得到 DEMO-001 海边来信 - Letters from the Coast.mp4。
-- **可选 AI**　安装 FFmpeg 并让 ffmpeg 和 ffprobe 可从 PATH 调用。将 [llama.cpp Windows 发行包](https://github.com/ggml-org/llama.cpp/releases) 解压到程序旁的 engine 文件夹，保留 DLL。将 [Qwen3-VL-2B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) 的 Qwen3VL-2B-Instruct-Q4_K_M.gguf 和 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 放在程序旁。未命中片名表时，程序按需启动仅监听 127.0.0.1 的推理进程，每部最多取五帧。模型可能误读或无法识别，请逐项核对。
+- **可选 AI**　安装 FFmpeg 并让 ffmpeg 和 ffprobe 可从 PATH 调用。将 [llama.cpp Windows 发行包](https://github.com/ggml-org/llama.cpp/releases) 解压到程序旁的 engine 文件夹，保留 DLL。将 [Qwen3-VL-2B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) 的 Qwen3VL-2B-Instruct-Q4_K_M.gguf 和 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 放在程序旁。未命中片名表时，程序按需启动仅监听 127.0.0.1 的推理进程。
+
+片头扫描最多检查前 3 分钟，每秒低分辨率采样 2 次。程序根据对比度、文字分布和画面变化选择候选片名帧，放大检查横排中文和日文、竖排日文。同一段至少两帧识别一致时才使用 OCR 主标题。若需翻译或未命中，再调用本地模型。模型最多参考 7 帧。把鼠标放在建议名称上可以查看识别依据和命中时间。OCR 建议需手动核对勾选，画面与文字仅在内存中处理。
+
+源码运行时可把 tessdata 目录放在 Film.py 旁。可从 [Tesseract 数据仓库](https://github.com/tesseract-ocr/tessdata) 获取语言包。本版采用 npm 的 @tesseract.js-data/{chi_sim,jpn,jpn_vert} 1.0.0 中的 chi_sim 4.0.0 及 jpn、jpn_vert 4.0.0_best_int，解压 .gz 后使用。模型可能误读或无法识别，请逐项核对。
 
 程序不调用在线识别服务。重命名记录.csv 和 撤销记录.jsonl 保存在程序旁，包含本地路径。请妥善保管，避免共享。仅处理可信视频，使用可信来源的模型和可执行文件。
 
@@ -41,6 +46,7 @@ Windows 本地影片批量重命名工具。可用自己的片名表匹配编号
         Qwen3VL-2B-Instruct-Q4_K_M.gguf
         mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf
         engine/                 llama-server.exe 及依赖的 DLL
+        tessdata/               chi_sim.traineddata、jpn.traineddata 和 jpn_vert.traineddata
         tools/                  ffmpeg.exe、ffprobe.exe
 
 在项目根目录执行以下命令。根据实际位置修改组件路径。

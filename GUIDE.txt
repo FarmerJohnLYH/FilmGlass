@@ -1,12 +1,12 @@
-选择文件夹后，程序分析当前目录的视频。双击名称可以编辑。请逐一核对，再勾选要改名的影片。切换筛选不会取消勾选。点击「撤销」每次恢复一个文件。Ctrl+O 选择目录，Esc 停止分析，F1 打开帮助。
+点击「＋ 视频或文件夹」或按 Ctrl+O，可查看文件夹和视频，粘贴路径后按回车可直接进入。双击文件夹进入下一层，按 Ctrl 或 Shift 多选视频，点击「导入所选」。也可点击「导入当前文件夹」一次导入当前层的所有视频，或直接拖入视频和文件夹。双击名称可以编辑。请逐一核对，再勾选要改名的影片。切换筛选不会取消勾选。点击「撤销」每次恢复一个文件。Esc 停止分析，F1 打开帮助。
 
 本地模式
-可选的 titles.json 放在 EXE 旁，格式见 titles.example.json。片名表优先，未匹配时完整便携版使用本地模型。模型最多读取五帧，翻译可能有误，请在改名前确认。首次加载可能较慢。应用通过 127.0.0.1 访问本机推理进程，无需 API 密钥。
+可选的 titles.json 放在 EXE 旁，格式见 titles.example.json。片名表优先，未匹配时完整便携版使用本地模型。片头扫描最多检查前 3 分钟，每秒低分辨率采样 2 次。程序根据对比度、文字分布和画面变化选择候选片名帧，放大检查横排中文和日文、竖排日文。同一段至少两帧识别一致时才使用 OCR 主标题。若需翻译或未命中，再调用本地模型。模型最多参考 7 帧。把鼠标放在建议名称上可以查看识别依据和命中时间。OCR 建议需手动核对勾选，画面与文字仅在内存中处理。识别和翻译可能有误，请在改名前确认。首次加载可能较慢。应用通过 127.0.0.1 访问本机推理进程，无需 API 密钥。
 
 记录和迁移
 请从可写的本地目录运行。重命名记录.csv 和撤销记录.jsonl 保存在 EXE 旁。记录包含绝对路径，移动影片后可能无法撤销。迁移到另一台电脑前请留意隐私。升级时保留自己的片名表和上述两份记录。单文件版启动时解压临时组件，需约 3 GB 可用临时空间。ZIP 版请解压后保留 runtime 文件夹。
 
 完整便携版的组件
-FilmGlass 使用 MIT 许可。模型为 Qwen3-VL-2B-Instruct-GGUF，Apache 2.0，来自 https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF 。推理引擎 llama.cpp b13494 来自 https://github.com/ggml-org/llama.cpp/releases/tag/b13494 。FFmpeg 与 FFprobe 为 Gyan 9.1 full build 独立可执行文件，GPLv3，来自 https://www.gyan.dev/ffmpeg/builds/ ，源码 https://ffmpeg.org/releases/ 。Microsoft Visual C++ 运行库遵循其许可。程序不包含任何私人片名表或历史记录。
+FilmGlass 使用 MIT 许可。片头识别使用 NumPy、tesserocr、Tesseract 和离线语言包（tessdata，Apache 2.0）。界面使用 Qt、PySide6 和 Shiboken6 6.12.1（LGPLv3），源代码 https://code.qt.io/cgit/qt/ 和 https://code.qt.io/cgit/pyside/pyside-setup.git/ 。模型为 Qwen3-VL-2B-Instruct-GGUF，Apache 2.0，来自 https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF 。推理引擎 llama.cpp b13494 来自 https://github.com/ggml-org/llama.cpp/releases/tag/b13494 。FFmpeg 与 FFprobe 为 Gyan 9.1 full build 独立可执行文件，GPLv3，来自 https://www.gyan.dev/ffmpeg/builds/ ，源码 https://ffmpeg.org/releases/ 。Microsoft Visual C++ 运行库遵循其许可。程序不包含任何私人片名表或历史记录。
 
 项目 https://github.com/FarmerJohnLYH/FilmGlass
