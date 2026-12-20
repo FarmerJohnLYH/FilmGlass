@@ -13,3 +13,9 @@
 !/version.txt
 !/GUIDE.txt
 !/title_scan.py
+!/docs/
+!/docs/.nojekyll
+!/docs/index.html
+!/docs/icon.png
+!/docs/FilmGlass.ico
+!/docs/preview.png

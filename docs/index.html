@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FilmGlass · Windows 离线影片批量重命名工具</title>
+<meta name="description" content="FilmGlass 在本机识别片头文字，生成中外文对照的文件名。批量预览、手动核对、CSV 记录与撤销，支持 Windows 10 和 11。免费开源。">
+<link rel="icon" href="FilmGlass.ico"><link rel="canonical" href="https://farmerjohnlyh.github.io/FilmGlass/">
+<meta property="og:image" content="https://farmerjohnlyh.github.io/FilmGlass/preview.png">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142c40;background:linear-gradient(157deg,#f8fbff,#effafa 48%,#fff 82%);font:16px/1.75 system-ui,"Microsoft YaHei UI",sans-serif}main,nav,footer{width:min(1150px,90%);margin:auto}a{color:#086f65;text-decoration-thickness:1px;text-underline-offset:4px}nav,footer,.brand,.links,.buttons{display:flex;align-items:center;gap:22px;flex-wrap:wrap}nav,footer{justify-content:space-between;padding:24px 0}nav a{text-decoration:none;color:inherit}.brand{gap:9px;font-size:22px;font-weight:750}.brand img{width:40px;height:40px}.hero{display:grid;grid-template-columns:42% 56%;gap:2%;align-items:center;padding:85px 0 90px}.eyebrow{font-size:14px;color:#08796e;font-weight:650}h1{font-size:clamp(36px,4.4vw,58px);letter-spacing:-.04em;line-height:1.22;margin:20px 0}h1 span{color:#08796e}p{color:#496173}h1+p{max-width:390px;font-size:17px}.buttons{margin:30px 0 12px;gap:12px}.buttons a{padding:12px 18px;border-radius:12px;font-weight:650;text-decoration:none;border:1px solid #b9d4d3;background:white}.buttons a:first-child{color:white;background:#08796e;border-color:#08796e}.buttons a:hover{box-shadow:0 5px 14px #19685a22;transform:translateY(-1px)}.screen{display:block;width:100%;height:auto;border:1px solid #cedede;border-radius:18px;box-shadow:0 30px 65px -18px #10415340,0 4px 12px #1236460f}.note,small,footer{font-size:14px;color:#506878}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;padding:36px 0 54px;border-block:1px solid #d3e5e5}h2{font-size:21px;margin-top:0}h2 b{color:#08796e;margin-right:12px;font-variant-numeric:tabular-nums}section p{margin:6px 0}.faq{max-width:850px;margin:54px auto}details{padding:16px 0;border-bottom:1px solid #dfebea}summary{font-weight:620;cursor:pointer}details p{padding:8px 0}footer{border-top:1px solid #d3e5e5;margin-top:60px}code{overflow-wrap:anywhere}
+@media(max-width:900px){.hero,.steps{display:block}.hero{padding:30px 0}.screen{margin:36px auto 5px}h1+p{max-width:none}.steps article+article{margin-top:28px}.steps{padding:30px 0}.faq{margin:35px 0}.links{gap:12px}nav{gap:10px;font-size:14px}.buttons a{padding:11px 14px}.brand{font-size:19px}}
+</style>
+</head>
+<body>
+<nav><a class="brand" href="./"><img src="icon.png" alt="">FilmGlass</a><div class="links"><a href="#guide">使用说明</a><a href="https://github.com/FarmerJohnLYH/FilmGlass">GitHub ↗</a></div></nav>
+<main>
+<section class="hero"><div><div class="eyebrow">Windows 10 / 11 · x64　版本 1.2.0</div>
+<h1>把片头的名字<br><span>写进文件名。</span></h1>
+<p>拖入视频，FilmGlass 在本机读取片头，整理出中文译名与原标题。先逐行查看，再决定哪些文件要改名。</p>
+<div class="buttons"><a href="https://github.com/FarmerJohnLYH/FilmGlass/releases/download/v1.2.0/FilmGlass-1.2.0-Portable-x64.zip">下载 ZIP · 1.89 GB</a><a href="https://github.com/FarmerJohnLYH/FilmGlass/releases/download/v1.2.0/FilmGlass-1.2.0-Portable-x64.exe">单文件 EXE · 1.84 GB</a></div>
+<div class="note">免费开源 · 自带离线模型 · <a href="https://github.com/FarmerJohnLYH/FilmGlass/releases/tag/v1.2.0">版本与校验值</a></div></div>
+<a href="preview.png" aria-label="放大查看应用界面"><img class="screen" width="1320" height="828" src="preview.png" alt="影片旧文件名和建议新名称并排对照，可勾选确认"></a></section>
+<section class="steps" id="guide">
+<article><h2><b>01</b>导入视频</h2><p>拖入视频或文件夹，也可按 Ctrl+O 多选。导入文件夹时仅处理当前层，支持 MP4、MKV、MOV 等 14 种格式。</p></article>
+<article><h2><b>02</b>核对片名</h2><p>先查本地片名表，再扫描片头并比对多帧文字。双击文件名即可修改建议。识别可能有误，请核对再勾选。</p></article>
+<article><h2><b>03</b>确认改名</h2><p>只处理你确认的项目，遇到同名文件会跳过。可用 CSV 审阅记录，文件未移动或改变时可逐个撤销。</p></article>
+</section>
+<section class="faq"><h2>使用前了解一下</h2>
+<details open><summary>两个版本怎么选？</summary><p>日常使用推荐 ZIP。完整解压到可写文件夹，保留 runtime 目录，打开 FilmGlass.exe。单文件 EXE 方便携带，每次启动需临时解压，请预留至少 3 GB 临时空间。便携包未做数字签名，下载后可核对 <a href="https://github.com/FarmerJohnLYH/FilmGlass/releases/download/v1.2.0/SHA256SUMS.txt">SHA-256</a>。</p></details>
+<details><summary>需要付费或提供 API 密钥吗？</summary><p>不需要。片头文字识别和视觉模型均在电脑上运行。识别速度取决于电脑配置，首次加载较慢。</p></details>
+<details id="privacy" open><summary>隐私与文件记录</summary><p>FilmGlass 不要求登录，不上传影片、画面或文件名，不收集使用统计。视频抽帧只在内存中处理。推理程序仅监听本机 127.0.0.1。改名 CSV 和撤销记录包含完整路径。便携版将记录保存在程序旁，商店版使用本地应用数据目录。分享程序前请移除个人记录和片名表。删除撤销记录后将无法通过应用恢复历史名称。关于数据处理的问题，请通过下方反馈入口联系开发者。</p><p>本网页由 GitHub Pages 托管。访问网页和下载安装包适用 <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>。提交公开反馈前请隐去个人文件名和路径。</p></details>
+</section></main>
+<footer><span>FilmGlass · 刘元昊 · MIT</span><div class="links"><a href="#privacy">隐私说明</a><a href="https://github.com/FarmerJohnLYH/FilmGlass/issues">问题反馈</a><a href="https://github.com/FarmerJohnLYH/FilmGlass/blob/main/GUIDE.txt">组件与许可</a></div></footer>
+</body></html>

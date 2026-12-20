@@ -2,9 +2,13 @@
 
 Windows 本地影片批量重命名工具。可用自己的片名表匹配编号，也可以让本机视觉模型根据文件名、内嵌标题和画面文字建议中文译名与原标题。
 
+[产品主页](https://farmerjohnlyh.github.io/FilmGlass/) · [下载 Windows x64 便携版](https://github.com/FarmerJohnLYH/FilmGlass/releases/latest) · [隐私说明](https://farmerjohnlyh.github.io/FilmGlass/#privacy)
+
+完整便携版已包含离线组件。日常使用推荐 ZIP，完整解压至可写目录后运行 FilmGlass.exe。单文件 EXE 首次和后续启动时均会解压临时组件。程序未做数字签名，可使用同一版本的 SHA256SUMS.txt 核对下载。
+
 ![FilmGlass 批量对照界面](preview.png)
 
-## 快速开始
+## 从源码运行
 
 在 Windows 10/11 上安装 Python 3.13，下载并解压源码。在可写目录中打开 PowerShell，运行以下命令。
 
